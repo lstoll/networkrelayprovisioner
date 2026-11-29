@@ -1,0 +1,13 @@
+{{define "content"}}
+<h1>Install the profile now</h1>
+<p class="sub">The download link works once and expires at {{.Expires}}.</p>
+<div class="card">
+  <p><a class="button" href="/enroll/profile">Download profile for “{{.DeviceName}}”</a></p>
+  <ol>
+    <li><strong>iPhone / iPad:</strong> open Settings → <em>Profile Downloaded</em> → Install. Downloaded profiles are discarded after a few minutes.</li>
+    <li><strong>Mac:</strong> open System Settings → General → Device Management (or the <em>Profile Downloaded</em> notification) → Install.</li>
+  </ol>
+  <p class="hint">Installing replaces any earlier profile for this device name. The device requests its certificate as soon as the profile is installed.</p>
+</div>
+<p><a href="/">Start over</a></p>
+{{end}}

@@ -1,0 +1,17 @@
+{{define "content"}}
+<h1>Enroll a device</h1>
+<p class="sub">Installs a hardware-bound certificate on this Mac, iPhone or iPad and routes selected domains through the network relay.</p>
+{{if .Error}}<div class="card warn">{{.Error}}</div>{{end}}
+<form class="card" method="post" action="/enroll">
+  <label for="device_name">Device name</label>
+  <input type="text" id="device_name" name="device_name" maxlength="64" required value="{{.DeviceName}}" placeholder="e.g. Work MacBook">
+  <p class="hint">Use the same name again to renew or replace this device's profile.</p>
+  {{if gt (len .Relays) 1}}
+  <div style="margin-top:1rem"><label>Relays</label>
+  {{range .Relays}}<label class="relay" style="font-weight:400"><input type="checkbox" name="relay" value="{{.ID}}" {{if .Default}}checked{{end}}><span>{{.Name}}<small>{{join .MatchDomains ", "}}</small></span></label>{{end}}
+  </div>
+  {{else}}{{range .Relays}}<input type="hidden" name="relay" value="{{.ID}}"><p class="hint">Relay: {{.Name}} ({{join .MatchDomains ", "}})</p>{{end}}{{end}}
+  <p style="margin-top:1rem"><button type="submit">Create profile</button></p>
+</form>
+<p class="hint">Do this on the device you want to enroll. The certificate is valid for a year; come back here and install a new profile to renew.</p>
+{{end}}
