@@ -187,6 +187,8 @@ k8s.io/utils v0.0.0-20260626114624-be93311217bd h1:Ea7fgQ5we8Y9T0OX5o0dAHzQOBRI0
 k8s.io/utils v0.0.0-20260626114624-be93311217bd/go.mod h1:xDxuJ0whA3d0I4mf/C4ppKHxXynQ+fxnkmQH0vTHnuk=
 lds.li/keyset v0.1.0 h1:04uUhT160bg9ptA7B88R8y02S4+wTq7Bnhmcj6I5+FM=
 lds.li/keyset v0.1.0/go.mod h1:0HmQ35d4vSYou+QY1wJwH6yDHroDu5V6B6gsU5jDSEo=
+lds.li/keyset/k8sstore v0.0.0-20261101135358-6abb0534e9ea h1:3QHKO7XTwZhu1qGBRBEG8/gLBNImpYu1TPyfibhvrTg=
+lds.li/keyset/k8sstore v0.0.0-20261101135358-6abb0534e9ea/go.mod h1:eZErxCrR10mHgcIdoSoICvNp6FZfkKk6bcY4hBv2sPw=
 lds.li/oauth2ext v0.4.0 h1:8laCs7lRupupXU4AMoJ0bnGK52vYo46sU6+QCJEHNbk=
 lds.li/oauth2ext v0.4.0/go.mod h1:iyArE5GDA4kVVPuYUe4LdFQU4z08Uj5/F8v1XUSj0OA=
 lds.li/session v1.0.0-alpha.1.0.20261125223831-2b6f5db2316e h1:PVEN1ukZVcePi8iG9tEi56HA0rTIXJMieCyVCfti8bc=
