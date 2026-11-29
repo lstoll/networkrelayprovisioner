@@ -1,0 +1,44 @@
+# networkrelayprovisioner
+
+An enrollment service for Apple devices: an ACME CA using
+`device-attest-01` (Managed Device Attestation), plus a small OIDC-protected
+web UI that generates configuration profiles. Each profile installs:
+
+- a Secure Enclave–bound, Apple-attested client certificate, and
+- one or more [network relay](https://support.apple.com/guide/deployment/network-relay-declarative-configuration-dep46d6d6f2b/web)
+  configurations that use that certificate for promptless mTLS.
+
+No MDM is needed. Profiles are hand-installed, and renewal means installing a
+fresh profile.
+
+## How it works
+
+1. A user signs in (OIDC) and names the device. The app mints a short-lived,
+   single-use enroll token and offers a one-shot profile download.
+2. On install, the device fetches the credential asset (`/asset/<token>`) and
+   runs ACME against `/acme/directory`, with the token as the order's
+   `permanent-identifier`.
+3. The server verifies the Apple attestation chain and the nonce, burns the
+   token, checks the denylist, and issues a certificate for the attested key:
+   - exactly one URI SAN, `urn:lds.li:device:v1:<oidc-sub>:<attested-serial>`;
+   - `CN=<device name>`, plus `UID=<preferred_username>` when present
+     (display only);
+   - ECDSA P-256, clientAuth, valid 1 year.
+4. Relays trust the CA bundle served at `/ca.pem`, never a parent root.
+
+The CA is self-managed. Its key is in Cloud KMS, and the app self-signs CA
+certificates and publishes them in a Kubernetes ClusterTrustBundle. Rotating
+the KMS key version publishes the new certificate alongside the old one.
+
+See [DESIGN.md](DESIGN.md) for details.
+
+## Running
+
+```sh
+go run ./cmd/networkrelayprovisioner --dev --config config.example.yaml --listen 127.0.0.1:8080
+```
+
+`--dev` uses an ephemeral in-memory CA key and keysets, so it needs no KMS or
+Kubernetes. It still needs a reachable OIDC issuer. See
+`config.example.yaml` for the configuration schema. Real configs are
+gitignored.

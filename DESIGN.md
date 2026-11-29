@@ -120,6 +120,18 @@ Deployed starting config: one relay, the tailnet bridge (tsbridge, matching the
 tailnet domain), built by the networkrelay2tailscale session. More relays come later;
 the code supports N from the start.
 
+## Deployment
+
+- Image `ghcr.io/lstoll/networkrelayprovisioner`, built by CI
+  (`.github/workflows/ci.yml`).
+- Deployed config and manifests live outside this repo. The app listens on
+  `127.0.0.1:8080` behind ingress backend mTLS (backendsidecar), with one replica
+  and the Recreate strategy.
+- GCP access is through workload identity. The KMS key and service account are in Terraform.
+
 ## Open
 
-- Ingress relay: deferred (single relay for now).
+- Ingress relay (in-process inner TLS termination for `lds.li`): deferred.
+- Profile signing (profiles currently install as "Unsigned").
+- Revocation is relay-side (denylists). The provisioner's denylist only blocks
+  re-enrollment.
