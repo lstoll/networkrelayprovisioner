@@ -6,3 +6,6 @@ config.yaml
 *.key
 *.csr
 /dist/
+
+# Public Apple root, embedded in the binary.
+!internal/appleattest/apple_enterprise_attestation_root_ca.pem
