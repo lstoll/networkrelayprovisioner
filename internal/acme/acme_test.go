@@ -189,8 +189,11 @@ func (c *client) csr() string {
 // enroll runs the full flow up to and including the challenge.
 func (c *client) enrollTo(tok, serial string, attKey crypto.PublicKey) (order map[string]any, orderURL string) {
 	d := c.dir()
-	resp, _ := c.mustPost(d["newAccount"], map[string]any{"termsOfServiceAgreed": true}, http.StatusCreated)
+	resp, acct := c.mustPost(d["newAccount"], map[string]any{"termsOfServiceAgreed": true}, http.StatusCreated)
 	c.kid = resp.Header.Get("Location")
+	if acct["status"] != "valid" || acct["orders"] != c.kid+"/orders" {
+		c.t.Fatalf("account object missing required fields: %v", acct)
+	}
 
 	resp, order = c.mustPost(d["newOrder"], map[string]any{"identifiers": []map[string]string{{"type": "permanent-identifier", "value": tok}}}, http.StatusCreated)
 	orderURL = resp.Header.Get("Location")

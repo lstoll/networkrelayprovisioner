@@ -136,6 +136,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /acme/new-nonce", s.newNonce)
 	mux.HandleFunc("POST /acme/new-account", s.newAccount)
 	mux.HandleFunc("POST /acme/account/{id}", s.accountH)
+	mux.HandleFunc("POST /acme/account/{id}/orders", s.ordersH)
 	mux.HandleFunc("POST /acme/new-order", s.newOrder)
 	mux.HandleFunc("POST /acme/order/{id}", s.orderH)
 	mux.HandleFunc("POST /acme/authz/{id}", s.authzH)
@@ -145,7 +146,29 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/acme/", func(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, r, &problem{status: http.StatusNotFound, typ: "malformed", detail: "not found"})
 	})
-	return mux
+	return logRequests(mux)
+}
+
+// logRequests logs every ACME request with its response status, so a
+// client that silently stops mid-flow is visible.
+func logRequests(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		start := time.Now()
+		h.ServeHTTP(sw, r)
+		slog.InfoContext(r.Context(), "acme: request", "method", r.Method, "path", r.URL.Path,
+			"status", sw.status, "duration", time.Since(start), "user_agent", r.UserAgent())
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
 }
 
 // ---- responses ----
@@ -418,7 +441,38 @@ func (s *Server) newAccount(w http.ResponseWriter, r *http.Request) {
 	if existed {
 		status = http.StatusOK
 	}
-	s.json(w, status, map[string]any{"status": "valid"})
+	s.json(w, status, s.accountJSON(id))
+}
+
+// accountJSON is the RFC 8555 §7.1.2 account object. "orders" is required by
+// the RFC (and by strict clients); contact is always empty.
+func (s *Server) accountJSON(id string) map[string]any {
+	return map[string]any{
+		"status":  "valid",
+		"contact": []string{},
+		"orders":  s.url("account/" + id + "/orders"),
+	}
+}
+
+func (s *Server) ordersH(w http.ResponseWriter, r *http.Request) {
+	req, p := s.parse(r, false)
+	if p != nil {
+		s.problem(w, r, p)
+		return
+	}
+	if req.acct.id != r.PathValue("id") {
+		s.problem(w, r, &problem{http.StatusForbidden, "unauthorized", "not your account"})
+		return
+	}
+	urls := []string{}
+	s.mu.Lock()
+	for _, o := range s.orders {
+		if o.acctID == req.acct.id && (o.status == "pending" || o.status == "ready") {
+			urls = append(urls, s.url("order/"+o.id))
+		}
+	}
+	s.mu.Unlock()
+	s.json(w, http.StatusOK, map[string]any{"orders": urls})
 }
 
 func (s *Server) accountH(w http.ResponseWriter, r *http.Request) {
@@ -431,7 +485,7 @@ func (s *Server) accountH(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, r, &problem{http.StatusForbidden, "unauthorized", "not your account"})
 		return
 	}
-	s.json(w, http.StatusOK, map[string]any{"status": "valid"})
+	s.json(w, http.StatusOK, s.accountJSON(req.acct.id))
 }
 
 func (s *Server) newOrder(w http.ResponseWriter, r *http.Request) {
