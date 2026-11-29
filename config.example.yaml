@@ -1,0 +1,16 @@
+# Example config. Real deployment config lives outside this repo.
+issuer: https://id.example.com
+baseURL: https://enroll.example.com
+# requireGroup: device-enrollers
+ca:
+  kmsKeyVersion: projects/my-project/locations/europe-west3/keyRings/my-ring/cryptoKeys/device-ca/cryptoKeyVersions/1
+  commonName: Example Device CA
+  leafValidity: 8760h
+relays:
+  - id: tailnet
+    name: Tailnet bridge
+    http2URL: https://relay.example.com/
+    matchDomains: [example.ts.net]
+    default: true
+denylist:
+  deviceIDs: []

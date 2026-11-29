@@ -1,0 +1,8 @@
+# Real deployment config lives in ~/src/infra; never commit it here.
+config.yaml
+*.local.yaml
+*.pem
+*.crt
+*.key
+*.csr
+/dist/
