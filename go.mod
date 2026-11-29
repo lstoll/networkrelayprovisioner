@@ -1,6 +1,6 @@
 module lds.li/networkrelayprovisioner
 
-go 1.27.4
+go 1.27.0
 
 require (
 	cloud.google.com/go/kms v1.37.0
