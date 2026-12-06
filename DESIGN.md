@@ -109,8 +109,8 @@ override it per download:
   macOS 27. Settings shows only an opaque declarations item.
 
 Both request the same key (P-384, hardware-bound, attested) from one shared
-definition. Unverified: whether a hand-installed legacy ACME payload attests
-without MDM (Apple's schema allows manual install; not yet tried on a device).
+definition. A hand-installed legacy profile attests without MDM (verified on
+an iPhone, iOS 27, 2026-12-06).
 
 ## Config (YAML)
 
