@@ -35,11 +35,10 @@ type Config struct {
 	Denylist Denylist `json:"denylist,omitempty"`
 }
 
-// CA configures the KMS-backed self-managed device CA.
+// CA configures the flykms-backed self-managed device CA.
 type CA struct {
-	// KMSKeyVersion is the full Cloud KMS cryptoKeyVersion resource name
-	// used for issuing.
-	KMSKeyVersion string `json:"kmsKeyVersion"`
+	// FlyKMS locates the CA signing key.
+	FlyKMS FlyKMS `json:"flykms"`
 	// CommonName for self-signed CA certificates.
 	CommonName string `json:"commonName"`
 	// LeafValidity is how long device certificates are valid. Capped at the
@@ -51,6 +50,17 @@ type CA struct {
 	TrustBundleName string `json:"trustBundleName"`
 	// SignerName is the signerName on the ClusterTrustBundle.
 	SignerName string `json:"signerName"`
+}
+
+// FlyKMS locates an ECDSA P-384 signing key in flykms.
+type FlyKMS struct {
+	// URL is the flykms service origin.
+	URL string `json:"url"`
+	// HandleFile holds the key handle (mounted from a Secret).
+	HandleFile string `json:"handleFile"`
+	// TokenFile holds the bearer token (a projected service account token
+	// with the flykms URL as audience). Re-read periodically.
+	TokenFile string `json:"tokenFile"`
 }
 
 // Relay is a network relay offered in generated profiles.
@@ -141,7 +151,6 @@ func (c *Config) setDefaults() {
 var (
 	relayIDRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	deviceIDRe = regexp.MustCompile(`^[A-Z0-9]+$`)
-	kmsKeyRe   = regexp.MustCompile(`^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+/cryptoKeyVersions/[0-9]+$`)
 )
 
 func (c *Config) validate() error {
@@ -156,8 +165,11 @@ func (c *Config) validate() error {
 	if c.ProfileFormat != "legacy" && c.ProfileFormat != "declarations" {
 		errs = append(errs, fmt.Errorf("profileFormat: must be legacy or declarations, got %q", c.ProfileFormat))
 	}
-	if !kmsKeyRe.MatchString(c.CA.KMSKeyVersion) {
-		errs = append(errs, errors.New("ca.kmsKeyVersion: must be a full cryptoKeyVersions resource name"))
+	if err := httpsURL(c.CA.FlyKMS.URL, true); err != nil {
+		errs = append(errs, fmt.Errorf("ca.flykms.url: %w", err))
+	}
+	if c.CA.FlyKMS.HandleFile == "" || c.CA.FlyKMS.TokenFile == "" {
+		errs = append(errs, errors.New("ca.flykms: handleFile and tokenFile are required"))
 	}
 	if c.CA.LeafValidity.Duration < 0 || c.CA.CAValidity.Duration <= c.CA.LeafValidity.Duration {
 		errs = append(errs, errors.New("ca: caValidity must exceed leafValidity"))

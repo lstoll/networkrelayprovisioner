@@ -45,7 +45,7 @@ func main() {
 		namespace    = flag.String("namespace", os.Getenv("POD_NAMESPACE"), "Namespace for the keyset Secret.")
 		keysetSecret = flag.String("keyset-secret", "networkrelayprovisioner-keys", "Secret holding the app's rotating signing keys.")
 		kubeconfig   = flag.String("kubeconfig", "", "Kubeconfig for running outside the cluster.")
-		dev          = flag.Bool("dev", false, "Local development: in-memory CA key, trust bundle and keysets; no KMS or Kubernetes.")
+		dev          = flag.Bool("dev", false, "Local development: in-memory CA key, trust bundle and keysets; no flykms or Kubernetes.")
 		debug        = flag.Bool("debug", false, "Debug logging.")
 	)
 	flag.Parse()
@@ -102,12 +102,9 @@ func run(ctx context.Context, configPath, listen, namespace, keysetSecret, kubec
 		if err != nil {
 			return fmt.Errorf("kubernetes client: %w", err)
 		}
-		ks, err := kms.NewSigner(ctx, cfg.CA.KMSKeyVersion)
-		if err != nil {
+		if signer, err = kms.NewSigner(ctx, cfg.CA.FlyKMS); err != nil {
 			return err
 		}
-		defer ks.Close()
-		signer = ks
 		bundle = &trustbundle.CTB{Client: kc, Name: cfg.CA.TrustBundleName, SignerName: cfg.CA.SignerName}
 		// The Secret is the protection boundary (as in ingress); wrapping with
 		// a key from another Secret would add nothing.

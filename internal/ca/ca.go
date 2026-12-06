@@ -1,9 +1,10 @@
 // Package ca implements the self-managed device CA: it maintains the CA
-// certificate for a (KMS) signing key in a trust bundle, and issues device
+// certificate for a (flykms) signing key in a trust bundle, and issues device
 // client certificates.
 package ca
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -22,7 +23,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"lds.li/networkrelayprovisioner/internal/kms"
 	"lds.li/networkrelayprovisioner/internal/trustbundle"
 )
 
@@ -83,7 +83,7 @@ func ensure(ctx context.Context, signer crypto.Signer, store trustbundle.Store, 
 	// Prefer the matching, currently valid cert that lasts longest.
 	var current *x509.Certificate
 	for _, c := range certs {
-		if !kms.PublicKeysEqual(c.PublicKey, signer.Public()) || now.Before(c.NotBefore) || !now.Before(c.NotAfter) {
+		if !publicKeysEqual(c.PublicKey, signer.Public()) || now.Before(c.NotBefore) || !now.Before(c.NotAfter) {
 			continue
 		}
 		if current == nil || c.NotAfter.After(current.NotAfter) {
@@ -246,4 +246,13 @@ func randomSerial() (*big.Int, error) {
 		return nil, err
 	}
 	return n.Add(n, big.NewInt(1)), nil
+}
+
+func publicKeysEqual(a, b crypto.PublicKey) bool {
+	ab, err := x509.MarshalPKIXPublicKey(a)
+	if err != nil {
+		return false
+	}
+	bb, err := x509.MarshalPKIXPublicKey(b)
+	return err == nil && bytes.Equal(ab, bb)
 }

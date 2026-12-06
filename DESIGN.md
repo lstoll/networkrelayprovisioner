@@ -39,16 +39,21 @@ with no `overrideSubject` claimsPolicy so `sub` stays the UUID.
 ## Signing
 
 - Self-managed CA (not chained to the offline root; relays pin the CA directly
-  anyway). KMS key `kube1-device-ca1` (EC P-384). Terraform:
-  `infra/terraform/gcp/networkrelayprovisioner.tf`.
+  anyway). The key is an EC P-384 flykms key (`ca.flykms`: service URL, a
+  handle file mounted from a Secret, and a projected service account token
+  file with the flykms URL as audience). flykms policy
+  `networkrelayprovisioner-device-ca` allows sign and public for the
+  `provisioner` service account. (Moved from GCP KMS on 2026-12-06 as a clean
+  break: new key, new CA, devices re-enrolled.)
 - ClusterTrustBundle `lds.li:device-signer:ca` (signerName `lds.li/device-signer`)
   is the source of truth for CA certs. On startup, if there's no cert for the
-  configured KMS key version, the app self-signs one (about 10 years, CA:TRUE,
-  pathlen 0, KU certSign) and adds it. It checks that the KMS public key matches.
+  configured key, the app self-signs one (about 10 years, CA:TRUE,
+  pathlen 0, KU certSign) and adds it. It checks that the key's public key matches.
   RBAC: CTB get/list/watch/create/update and `attest` on the signer.
-- Rotation: add a KMS key version and publish both certs. Once the relays have
-  the new bundle, switch `kmsKeyVersion`. Old leaves stay valid until expiry
-  while the old CA is still in the bundle.
+- Rotation: switching to a new key self-signs a new CA and appends it; certs
+  for other keys stay in the bundle until they expire, so old leaves keep
+  working. For a clean break, delete the CTB first and the app recreates it
+  with only the new CA.
 - The bundle (all CTB certs) is also served at `https://enroll.lds.li/ca.pem`
   for off-cluster relays (Fly).
 - Leaf: ECDSA P-384 (Secure Enclave), EKU clientAuth, KU digitalSignature,
@@ -122,7 +127,7 @@ lives in `~/src/infra/kubernetes/networkrelayprovisioner/config/`.
 issuer: https://id.example.com
 baseURL: https://enroll.example.com
 ca:
-  kmsKeyVersion: projects/<project>/locations/<loc>/keyRings/<ring>/cryptoKeys/<key>/cryptoKeyVersions/1
+  flykms: {url: https://kms.example.com, handleFile: /path/handle, tokenFile: /path/token}
   leafValidity: 8760h
 relays:            # 1..N; start with one, more later
   - id: tailnet
@@ -144,7 +149,8 @@ the code supports N from the start.
 - Deployed config and manifests live outside this repo. The app listens on
   `127.0.0.1:8080` behind ingress backend mTLS (backendsidecar), with one replica
   and the Recreate strategy.
-- GCP access is through workload identity. The KMS key and service account are in Terraform.
+- flykms access is through a projected service account token (issuer
+  `https://oidc.kube1.lds.li`); the key handle is in a Secret.
 
 ## Open
 

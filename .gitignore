@@ -9,3 +9,7 @@ config.yaml
 
 # Public Apple root, embedded in the binary.
 !internal/appleattest/apple_enterprise_attestation_root_ca.pem
+
+# Local workspace (e.g. ../flykms/client while lds.li/flykms is unpublished).
+go.work
+go.work.sum

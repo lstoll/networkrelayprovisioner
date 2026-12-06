@@ -35,7 +35,10 @@ func TestInvalid(t *testing.T) {
 issuer: https://id.example.com
 baseURL: https://enroll.example.com
 ca:
-  kmsKeyVersion: projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1
+  flykms:
+    url: https://kms.example.com
+    handleFile: /h
+    tokenFile: /t
 relays:
   - id: a
     name: A
@@ -52,7 +55,8 @@ relays:
 `, "already used"},
 		"no match domains": {strings.Replace(base, "    matchDomains: [a.example]\n", "", 1), "at least one domain"},
 		"http relay":       {strings.Replace(base, "https://a.", "http://a.", 1), "https URL"},
-		"bad kms":          {strings.Replace(base, "cryptoKeyVersions/1", "x", 1), "kmsKeyVersion"},
+		"http flykms":      {strings.Replace(base, "https://kms.", "http://kms.", 1), "ca.flykms.url"},
+		"no handle":        {strings.Replace(base, "    handleFile: /h\n", "", 1), "handleFile"},
 		"lower denylist":   {base + "denylist:\n  deviceIDs: [abc]\n", "uppercase"},
 		"bad format":       {base + "profileFormat: mdm\n", "profileFormat"},
 	} {

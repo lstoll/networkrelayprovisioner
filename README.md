@@ -31,9 +31,10 @@ the default, and the enroll page can choose either.
    - ECDSA P-384, clientAuth, valid 1 year.
 4. Relays trust the CA bundle served at `/ca.pem`, never a parent root.
 
-The CA is self-managed. Its key is in Cloud KMS, and the app self-signs CA
-certificates and publishes them in a Kubernetes ClusterTrustBundle. Rotating
-the KMS key version publishes the new certificate alongside the old one.
+The CA is self-managed. Its key is in [flykms](https://github.com/lstoll/flykms),
+and the app self-signs CA certificates and publishes them in a Kubernetes
+ClusterTrustBundle. Switching keys publishes the new certificate alongside
+the old one.
 
 See [DESIGN.md](DESIGN.md) for details.
 
@@ -43,7 +44,7 @@ See [DESIGN.md](DESIGN.md) for details.
 go run ./cmd/networkrelayprovisioner --dev --config config.example.yaml --listen 127.0.0.1:8080
 ```
 
-`--dev` uses an ephemeral in-memory CA key and keysets, so it needs no KMS or
+`--dev` uses an ephemeral in-memory CA key and keysets, so it needs no flykms or
 Kubernetes. It still needs a reachable OIDC issuer. See
 `config.example.yaml` for the configuration schema. Real configs are
 gitignored.
