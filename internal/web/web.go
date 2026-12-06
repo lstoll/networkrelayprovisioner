@@ -19,7 +19,6 @@ import (
 	"golang.org/x/oauth2"
 	"lds.li/oauth2ext/claims"
 	"lds.li/oauth2ext/clientjwt"
-	"lds.li/oauth2ext/jwt"
 	"lds.li/oauth2ext/middleware"
 	"lds.li/oauth2ext/oauth2client"
 	"lds.li/session"
@@ -141,7 +140,7 @@ func (s *Server) newSSO(ctx context.Context) (*middleware.IDSSOHandler[*claims.V
 	if !ok {
 		return nil, fmt.Errorf("oidc: unexpected oauth2 client type %T", h.OAuth2Client)
 	}
-	h.OAuth2Client = &clientjwt.Config{Config: *base, Signer: s.oidcKeys.Signer, SigningAlgorithm: jwt.ES256}
+	h.OAuth2Client = &clientjwt.Config{Config: *base, Signer: s.oidcKeys.Signer, SigningAlgorithm: s.oidcKeys.Alg}
 	h.ClientType = oauth2client.ConfidentialClient
 	return h, nil
 }

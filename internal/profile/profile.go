@@ -164,7 +164,7 @@ func CredentialAsset(directoryURL, token, deviceName string) ([]byte, error) {
 		"DirectoryURL":     directoryURL,
 		"ClientIdentifier": token,
 		"KeyType":          "ECSECPrimeRandom",
-		"KeySize":          256,
+		"KeySize":          384,
 		"HardwareBound":    true,
 		"Attest":           true,
 		"Subject":          [][][]string{{{"CN", deviceName}}},

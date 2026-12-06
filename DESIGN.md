@@ -51,7 +51,7 @@ with no `overrideSubject` claimsPolicy so `sub` stays the UUID.
   while the old CA is still in the bundle.
 - The bundle (all CTB certs) is also served at `https://enroll.lds.li/ca.pem`
   for off-cluster relays (Fly).
-- Leaf: ECDSA P-256 (Secure Enclave), EKU clientAuth, KU digitalSignature,
+- Leaf: ECDSA P-384 (Secure Enclave), EKU clientAuth, KU digitalSignature,
   validity 1 year capped at the CA's notAfter.
 - Identity: exactly one URI SAN `urn:lds.li:device:v1:<user>:<device-id>`
   (6 ':' fields). `user` = normalised OIDC subject `[a-z0-9._-]+`, `device-id`

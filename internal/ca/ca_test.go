@@ -94,7 +94,7 @@ func TestIssue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := newKey(t, elliptic.P256())
+	dev := newKey(t, elliptic.P384())
 	chain, err := c.Issue(ctx, Device{
 		PublicKey:         &dev.PublicKey,
 		User:              "01965028-e3d9-7023-ba57-7320ef6e4891",
@@ -161,7 +161,7 @@ func TestIssueCappedAtCA(t *testing.T) {
 	}
 	// Pretend time moved on without a restart.
 	now = c.Certificate().NotAfter.Add(-24 * time.Hour)
-	dev := newKey(t, elliptic.P256())
+	dev := newKey(t, elliptic.P384())
 	chain, err := c.Issue(ctx, Device{PublicKey: &dev.PublicKey, User: "u", DeviceID: "D", Name: "n"})
 	if err != nil {
 		t.Fatal(err)
@@ -179,14 +179,14 @@ func TestIssueRejects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p256 := &newKey(t, elliptic.P256()).PublicKey
+	p384 := &newKey(t, elliptic.P384()).PublicKey
 	for name, d := range map[string]Device{
-		"p384 key":       {PublicKey: &newKey(t, elliptic.P384()).PublicKey, User: "u", DeviceID: "D", Name: "n"},
-		"colon user":     {PublicKey: p256, User: "a:b", DeviceID: "D", Name: "n"},
-		"upper user":     {PublicKey: p256, User: "Lstoll", DeviceID: "D", Name: "n"},
-		"lower device":   {PublicKey: p256, User: "u", DeviceID: "d", Name: "n"},
-		"empty name":     {PublicKey: p256, User: "u", DeviceID: "D"},
-		"control in uid": {PublicKey: p256, User: "u", DeviceID: "D", Name: "n", PreferredUsername: "a\nb"},
+		"p256 key":       {PublicKey: &newKey(t, elliptic.P256()).PublicKey, User: "u", DeviceID: "D", Name: "n"},
+		"colon user":     {PublicKey: p384, User: "a:b", DeviceID: "D", Name: "n"},
+		"upper user":     {PublicKey: p384, User: "Lstoll", DeviceID: "D", Name: "n"},
+		"lower device":   {PublicKey: p384, User: "u", DeviceID: "d", Name: "n"},
+		"empty name":     {PublicKey: p384, User: "u", DeviceID: "D"},
+		"control in uid": {PublicKey: p384, User: "u", DeviceID: "D", Name: "n", PreferredUsername: "a\nb"},
 	} {
 		if _, err := c.Issue(ctx, d); err == nil {
 			t.Errorf("%s: expected error", name)

@@ -23,7 +23,7 @@ fresh profile.
    - exactly one URI SAN, `urn:lds.li:device:v1:<oidc-sub>:<attested-serial>`;
    - `CN=<device name>`, plus `UID=<preferred_username>` when present
      (display only);
-   - ECDSA P-256, clientAuth, valid 1 year.
+   - ECDSA P-384, clientAuth, valid 1 year.
 4. Relays trust the CA bundle served at `/ca.pem`, never a parent root.
 
 The CA is self-managed. Its key is in Cloud KMS, and the app self-signs CA

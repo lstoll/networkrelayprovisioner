@@ -139,7 +139,7 @@ func (c *CA) Bundle() []*x509.Certificate { return slices.Clone(c.bundle) }
 
 // Device describes the device certificate to issue.
 type Device struct {
-	// PublicKey is the attested Secure Enclave key; must be ECDSA P-256.
+	// PublicKey is the attested Secure Enclave key; must be ECDSA P-384.
 	PublicKey crypto.PublicKey
 	// User is the OIDC subject.
 	User string
@@ -190,8 +190,8 @@ func ValidDisplayString(s string) bool {
 // Issue signs a device certificate. It returns the DER chain (leaf, CA).
 func (c *CA) Issue(ctx context.Context, d Device) ([][]byte, error) {
 	pub, ok := d.PublicKey.(*ecdsa.PublicKey)
-	if !ok || pub.Curve != elliptic.P256() {
-		return nil, errors.New("device key must be ECDSA P-256")
+	if !ok || pub.Curve != elliptic.P384() {
+		return nil, errors.New("device key must be ECDSA P-384")
 	}
 	uri, err := IdentityURI(d.User, d.DeviceID)
 	if err != nil {

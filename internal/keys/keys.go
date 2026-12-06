@@ -21,42 +21,59 @@ const (
 	// EnrollToken signs enroll tokens. Only this process verifies them.
 	EnrollToken = "enroll-token-es256"
 	// OIDCClient signs private_key_jwt client assertions; its public keys
-	// are served for the IdP.
-	OIDCClient = "oidc-client-es256"
+	// are served for the IdP. (Was "oidc-client-es256"; a new name gives a
+	// fresh keyset rather than mixing algorithms in one.)
+	OIDCClient = "oidc-client-es384"
 
 	rotateInterval  = 10 * time.Minute
 	refreshInterval = time.Minute
 )
 
-// Policies for each keyset. Propagate must exceed refreshInterval (and, for
-// the OIDC client, the IdP's JWKS cache); PhaseOut must exceed the lifetime
-// of anything signed.
-var policies = map[string]keyset.Policy{
+// spec is one keyset's rotation policy and algorithm.
+type spec struct {
+	policy keyset.Policy
+	alg    jwt.Algorithm
+	curve  elliptic.Curve
+}
+
+// Keysets. Propagate must exceed refreshInterval (and, for the OIDC client,
+// the IdP's JWKS cache); PhaseOut must exceed the lifetime of anything signed.
+var specs = map[string]spec{
 	// Tokens live ~20 minutes and are verified in-process.
-	EnrollToken: {Primary: 24 * time.Hour, Propagate: 5 * time.Minute, PhaseOut: 2 * time.Hour, Retention: 24 * time.Hour},
+	EnrollToken: {
+		policy: keyset.Policy{Primary: 24 * time.Hour, Propagate: 5 * time.Minute, PhaseOut: 2 * time.Hour, Retention: 24 * time.Hour},
+		alg:    jwt.ES256, curve: elliptic.P256(),
+	},
 	// Matches ingress: assertions live minutes, the IdP caches JWKS.
-	OIDCClient: {Primary: 24 * time.Hour, Propagate: 6 * time.Hour, PhaseOut: 6 * time.Hour, Retention: 24 * time.Hour},
+	OIDCClient: {
+		policy: keyset.Policy{Primary: 24 * time.Hour, Propagate: 6 * time.Hour, PhaseOut: 6 * time.Hour, Retention: 24 * time.Hour},
+		alg:    jwt.ES384, curve: elliptic.P384(),
+	},
 }
 
-func newES256(context.Context) (keyset.Material, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return keyset.Material{}, err
+func newECDSA(curve elliptic.Curve) func(context.Context) (keyset.Material, error) {
+	return func(context.Context) (keyset.Material, error) {
+		key, err := ecdsa.GenerateKey(curve, rand.Reader)
+		if err != nil {
+			return keyset.Material{}, err
+		}
+		priv, err := x509.MarshalPKCS8PrivateKey(key)
+		if err != nil {
+			return keyset.Material{}, err
+		}
+		pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+		if err != nil {
+			return keyset.Material{}, err
+		}
+		return keyset.Material{Private: priv, Public: pub}, nil
 	}
-	priv, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return keyset.Material{}, err
-	}
-	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-	if err != nil {
-		return keyset.Material{}, err
-	}
-	return keyset.Material{Private: priv, Public: pub}, nil
 }
 
-// JWT is a live ES256 signer plus the usable verification keys. Both are
-// swapped in place on refresh.
+// JWT is a live signer plus the usable verification keys. Both are swapped
+// in place on refresh.
 type JWT struct {
+	// Alg is the keyset's signing algorithm.
+	Alg    jwt.Algorithm
 	Signer *jwt.SigningKeySet
 	Keys   *jwt.VerificationKeySet
 }
@@ -72,8 +89,8 @@ type Set struct {
 func Start(ctx context.Context, logger *slog.Logger, store keyset.AdminStore) (*Set, error) {
 	types := map[string]keyset.Type{}
 	ensure := map[string]string{}
-	for name, p := range policies {
-		types[name] = keyset.Type{Policy: p, New: newES256}
+	for name, sp := range specs {
+		types[name] = keyset.Type{Policy: sp.policy, New: newECDSA(sp.curve)}
 		ensure[name] = name
 	}
 	registry, err := keyset.NewRegistry(types)
@@ -125,6 +142,7 @@ func Start(ctx context.Context, logger *slog.Logger, store keyset.AdminStore) (*
 }
 
 func loadJWT(ctx context.Context, store keyset.Store, name string) (*JWT, error) {
+	alg := specs[name].alg
 	ks, err := store.Get(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("keys: load %s: %w", name, err)
@@ -141,7 +159,7 @@ func loadJWT(ctx context.Context, store keyset.Store, name string) (*JWT, error)
 	if !ok {
 		return nil, fmt.Errorf("keys: %s: primary %s is %T, not a signer", name, primary.ID, priv)
 	}
-	id, err := jwt.NewSigningIdentity(signer, jwt.ES256, primary.ID)
+	id, err := jwt.NewSigningIdentity(signer, alg, primary.ID)
 	if err != nil {
 		return nil, fmt.Errorf("keys: %s: signing identity: %w", name, err)
 	}
@@ -159,7 +177,7 @@ func loadJWT(ctx context.Context, store keyset.Store, name string) (*JWT, error)
 		if err != nil {
 			return nil, fmt.Errorf("keys: %s: parse public %s: %w", name, pk.ID, err)
 		}
-		vk, err := jwt.NewVerificationKey(pub, jwt.ES256, pk.ID)
+		vk, err := jwt.NewVerificationKey(pub, alg, pk.ID)
 		if err != nil {
 			return nil, fmt.Errorf("keys: %s: verification key %s: %w", name, pk.ID, err)
 		}
@@ -169,7 +187,7 @@ func loadJWT(ctx context.Context, store keyset.Store, name string) (*JWT, error)
 	if err != nil {
 		return nil, fmt.Errorf("keys: %s: verification key set: %w", name, err)
 	}
-	return &JWT{Signer: sks, Keys: vset}, nil
+	return &JWT{Alg: alg, Signer: sks, Keys: vset}, nil
 }
 
 // refresh reloads and swaps; verification keys first, so a new kid is never

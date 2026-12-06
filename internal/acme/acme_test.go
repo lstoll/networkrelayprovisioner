@@ -97,7 +97,7 @@ func (e *env) clientT(t *testing.T) *client {
 
 func (e *env) client() *client {
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	dk, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	dk, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	return &client{t: e.t, e: e, hc: e.srv.Client(), key: k, devKey: dk}
 }
 

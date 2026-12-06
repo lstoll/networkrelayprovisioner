@@ -96,7 +96,7 @@ func TestCredentialAsset(t *testing.T) {
 	}
 	var m map[string]any
 	json.Unmarshal(b, &m)
-	if m["ClientIdentifier"] != "tok" || m["HardwareBound"] != true || m["Attest"] != true || m["KeySize"] != float64(256) {
+	if m["ClientIdentifier"] != "tok" || m["HardwareBound"] != true || m["Attest"] != true || m["KeySize"] != float64(384) {
 		t.Errorf("asset: %s", b)
 	}
 }
