@@ -65,11 +65,12 @@ var (
 )
 
 type pending struct {
-	Token      string    `json:"token"`
-	DeviceName string    `json:"device_name"`
-	ProfileID  string    `json:"profile_id"`
-	RelayIDs   []string  `json:"relay_ids"`
-	Expires    time.Time `json:"expires"`
+	Token      string         `json:"token"`
+	DeviceName string         `json:"device_name"`
+	ProfileID  string         `json:"profile_id"`
+	RelayIDs   []string       `json:"relay_ids"`
+	Format     profile.Format `json:"format"`
+	Expires    time.Time      `json:"expires"`
 }
 
 // Deps are the server's collaborators.
@@ -284,7 +285,10 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderHome(w http.ResponseWriter, r *http.Request, status int, deviceName, errMsg string) {
-	s.render(w, r, status, "home", map[string]any{"Relays": s.cfg.Relays, "DeviceName": deviceName, "Error": errMsg})
+	s.render(w, r, status, "home", map[string]any{
+		"Relays": s.cfg.Relays, "DeviceName": deviceName, "Error": errMsg,
+		"Formats": profile.Formats, "DefaultFormat": s.cfg.ProfileFormat,
+	})
 }
 
 func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
@@ -323,6 +327,14 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		s.renderHome(w, r, http.StatusBadRequest, name, "Select at least one relay.")
 		return
 	}
+	format := profile.Format(s.cfg.ProfileFormat)
+	if f := r.PostForm.Get("profile_format"); f != "" {
+		format = profile.Format(f)
+	}
+	if !format.Valid() {
+		s.renderHome(w, r, http.StatusBadRequest, name, "Choose a valid profile format.")
+		return
+	}
 
 	pid := profile.ProfileID(u.Subject, name)
 	tok, c, err := s.tokens.Mint(r.Context(), enrolltoken.Claims{
@@ -334,13 +346,13 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := session.FromContext(r.Context())
-	pendingKey.Set(sess, pending{Token: tok, DeviceName: name, ProfileID: pid, RelayIDs: relayIDs, Expires: c.ExpiresAt})
+	pendingKey.Set(sess, pending{Token: tok, DeviceName: name, ProfileID: pid, RelayIDs: relayIDs, Format: format, Expires: c.ExpiresAt})
 	if err := sess.Save(r.Context(), w); err != nil {
 		slog.ErrorContext(r.Context(), "web: save session", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	slog.InfoContext(r.Context(), "web: enroll token minted", "jti", c.ID, "user", u.Subject, "device_name", name, "relays", relayIDs)
+	slog.InfoContext(r.Context(), "web: enroll token minted", "jti", c.ID, "user", u.Subject, "device_name", name, "relays", relayIDs, "format", format)
 	http.Redirect(w, r, "/enroll/ready", http.StatusSeeOther)
 }
 
@@ -371,11 +383,14 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	b, err := profile.Build(profile.Request{
-		BaseURL:    s.cfg.BaseURL,
-		AssetURL:   s.cfg.BaseURL + "/asset/" + p.Token,
-		ProfileID:  p.ProfileID,
-		DeviceName: p.DeviceName,
-		Relays:     relays,
+		Format:       p.Format,
+		BaseURL:      s.cfg.BaseURL,
+		DirectoryURL: s.acme.DirectoryURL(),
+		Token:        p.Token,
+		AssetURL:     s.cfg.BaseURL + "/asset/" + p.Token,
+		ProfileID:    p.ProfileID,
+		DeviceName:   p.DeviceName,
+		Relays:       relays,
 	})
 	if err != nil {
 		slog.ErrorContext(r.Context(), "web: build profile", "error", err)

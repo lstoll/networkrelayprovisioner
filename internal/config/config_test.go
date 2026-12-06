@@ -22,6 +22,9 @@ func TestExampleConfig(t *testing.T) {
 	if c.CA.TrustBundleName != "lds.li:device-signer:ca" {
 		t.Errorf("trust bundle default: got %q", c.CA.TrustBundleName)
 	}
+	if c.ProfileFormat != "legacy" {
+		t.Errorf("profile format default: got %q", c.ProfileFormat)
+	}
 	if c.CA.LeafValidity.Duration != 8760*time.Hour {
 		t.Errorf("leaf validity: got %v", c.CA.LeafValidity)
 	}
@@ -51,6 +54,7 @@ relays:
 		"http relay":       {strings.Replace(base, "https://a.", "http://a.", 1), "https URL"},
 		"bad kms":          {strings.Replace(base, "cryptoKeyVersions/1", "x", 1), "kmsKeyVersion"},
 		"lower denylist":   {base + "denylist:\n  deviceIDs: [abc]\n", "uppercase"},
+		"bad format":       {base + "profileFormat: mdm\n", "profileFormat"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.yaml))

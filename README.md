@@ -11,6 +11,11 @@ web UI that generates configuration profiles. Each profile installs:
 No MDM is needed. Profiles are hand-installed, and renewal means installing a
 fresh profile.
 
+Profiles come in two formats: `legacy` (the ACME Certificate and Relay
+payloads, iOS 17 / macOS 14 and later) and `declarations` (declarative
+configuration, iOS 27 / macOS 27 and later). `profileFormat` in the config sets
+the default, and the enroll page can choose either.
+
 ## How it works
 
 1. A user signs in (OIDC) and names the device. The app mints a short-lived,

@@ -123,7 +123,7 @@ func newWebEnv(t *testing.T, requireGroup string) *webEnv {
 	idp.claims = map[string]any{"sub": "01965028-e3d9-7023-ba57-7320ef6e4891", "preferred_username": "tester", "groups": []string{"infraadmin"}}
 
 	cfg := &config.Config{
-		Issuer: idp.srv.URL, ClientID: base, BaseURL: base, RequireGroup: requireGroup,
+		Issuer: idp.srv.URL, ClientID: base, BaseURL: base, RequireGroup: requireGroup, ProfileFormat: "legacy",
 		Relays: []config.Relay{{ID: "tailnet", Name: "Tailnet", HTTP2URL: "https://relay.example.com/", MatchDomains: []string{"example.ts.net"}, Default: true}},
 	}
 	caKey, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
@@ -192,7 +192,7 @@ func TestEnrollFlow(t *testing.T) {
 		t.Fatalf("home: %d %s", resp.StatusCode, body)
 	}
 
-	resp, body = e.postForm(t, "/enroll", url.Values{"device_name": {"Work Mac"}, "relay": {"tailnet"}})
+	resp, body = e.postForm(t, "/enroll", url.Values{"device_name": {"Work Mac"}, "relay": {"tailnet"}, "profile_format": {"declarations"}})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Install the profile now") {
 		t.Fatalf("enroll: %d %s", resp.StatusCode, body)
 	}
@@ -231,6 +231,44 @@ func TestEnrollFlow(t *testing.T) {
 	_ = json.NewDecoder(resp2.Body).Decode(&cred)
 	if resp2.StatusCode != http.StatusOK || cred["DirectoryURL"] != e.app.URL+"/acme/directory" || cred["ClientIdentifier"] == "" {
 		t.Fatalf("asset: %d %v", resp2.StatusCode, cred)
+	}
+}
+
+func TestEnrollFlowLegacy(t *testing.T) {
+	e := newWebEnv(t, "")
+	e.get(t, "/")
+	// No profile_format: the config default (legacy).
+	if resp, body := e.postForm(t, "/enroll", url.Values{"device_name": {"Work Mac"}, "relay": {"tailnet"}}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("enroll: %d %s", resp.StatusCode, body)
+	}
+	resp, body := e.get(t, "/enroll/profile")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("profile: %d %s", resp.StatusCode, body)
+	}
+	var p struct{ PayloadContent []map[string]any }
+	if _, err := plist.Unmarshal([]byte(body), &p); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.PayloadContent) != 2 || p.PayloadContent[0]["PayloadType"] != "com.apple.security.acme" || p.PayloadContent[1]["PayloadType"] != "com.apple.relay.managed" {
+		t.Fatalf("payloads: %v", p.PayloadContent)
+	}
+	acme := p.PayloadContent[0]
+	if acme["DirectoryURL"] != e.app.URL+"/acme/directory" {
+		t.Errorf("directory URL %v", acme["DirectoryURL"])
+	}
+	// The inline ClientIdentifier is a live enroll token.
+	tok, _ := acme["ClientIdentifier"].(string)
+	if resp, err := e.app.Client().Get(e.app.URL + "/asset/" + tok); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("client identifier is not a valid token: %v %v", resp, err)
+	}
+}
+
+func TestEnrollBadFormat(t *testing.T) {
+	e := newWebEnv(t, "")
+	e.get(t, "/")
+	resp, body := e.postForm(t, "/enroll", url.Values{"device_name": {"Mac"}, "relay": {"tailnet"}, "profile_format": {"mdm"}})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "valid profile format") {
+		t.Fatalf("bad format: %d %s", resp.StatusCode, body)
 	}
 }
 

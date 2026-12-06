@@ -9,8 +9,16 @@ import (
 	"lds.li/networkrelayprovisioner/internal/config"
 )
 
-func TestBuild(t *testing.T) {
+func testRelays() []config.Relay {
+	return []config.Relay{
+		{ID: "a", Name: "Relay A", HTTP2URL: "https://a.example.com/", MatchDomains: []string{"a.example"}},
+		{ID: "b", Name: "Relay B", HTTP2URL: "https://b.example.com/", MatchDomains: []string{"b.example"}},
+	}
+}
+
+func TestBuildDeclarations(t *testing.T) {
 	req := Request{
+		Format:     FormatDeclarations,
 		BaseURL:    "https://enroll.example.com",
 		AssetURL:   "https://enroll.example.com/asset/tok",
 		ProfileID:  ProfileID("u1", "My Mac"),
@@ -80,6 +88,96 @@ func TestBuild(t *testing.T) {
 	}
 	if asset2["Identifier"] == asset["Identifier"] || asset2["ServerToken"] == asset["ServerToken"] {
 		t.Error("declaration identifiers/server tokens reused")
+	}
+}
+
+func TestBuildLegacy(t *testing.T) {
+	req := Request{
+		Format:       FormatLegacy,
+		BaseURL:      "https://enroll.example.com",
+		DirectoryURL: "https://enroll.example.com/acme/directory",
+		Token:        "tok",
+		ProfileID:    ProfileID("u1", "My Mac"),
+		DeviceName:   "My Mac",
+		Relays:       testRelays(),
+	}
+	b, err := Build(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		PayloadIdentifier string
+		PayloadScope      string
+		PayloadContent    []map[string]any
+	}
+	if _, err := plist.Unmarshal(b, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.PayloadScope != "System" || p.PayloadIdentifier != "com.example.enroll.device."+req.ProfileID {
+		t.Errorf("scope %q identifier %q", p.PayloadScope, p.PayloadIdentifier)
+	}
+	if len(p.PayloadContent) != 3 {
+		t.Fatalf("want ACME + 2 relay payloads, got %d", len(p.PayloadContent))
+	}
+	acme := p.PayloadContent[0]
+	if acme["PayloadType"] != "com.apple.security.acme" {
+		t.Fatalf("first payload %v", acme["PayloadType"])
+	}
+	// Same key request as the credential asset.
+	var asset map[string]any
+	ab, _ := CredentialAsset(req.DirectoryURL, req.Token, req.DeviceName)
+	json.Unmarshal(ab, &asset)
+	for k, v := range asset {
+		got, _ := json.Marshal(acme[k])
+		want, _ := json.Marshal(v)
+		if string(got) != string(want) {
+			t.Errorf("ACME payload %s = %s, credential asset has %s", k, got, want)
+		}
+	}
+	for i, rl := range req.Relays {
+		rp := p.PayloadContent[i+1]
+		if rp["PayloadType"] != "com.apple.relay.managed" || rp["PayloadIdentifier"] != p.PayloadIdentifier+".relay."+rl.ID {
+			t.Errorf("relay %d: %v %v", i, rp["PayloadType"], rp["PayloadIdentifier"])
+		}
+		item := rp["Relays"].([]any)[0].(map[string]any)
+		if item["PayloadCertificateUUID"] != acme["PayloadUUID"] || item["HTTP2RelayURL"] != rl.HTTP2URL {
+			t.Errorf("relay %d item: %v", i, item)
+		}
+		if _, ok := item["HTTP3RelayURL"]; ok {
+			t.Error("HTTP3RelayURL must not be set")
+		}
+		if md := rp["MatchDomains"].([]any); len(md) != 1 || md[0] != rl.MatchDomains[0] {
+			t.Errorf("relay %d match domains %v", i, md)
+		}
+	}
+
+	// Fresh payload UUIDs each build.
+	b2, _ := Build(req)
+	var p2 struct{ PayloadContent []map[string]any }
+	plist.Unmarshal(b2, &p2)
+	if p2.PayloadContent[0]["PayloadUUID"] == acme["PayloadUUID"] {
+		t.Error("ACME PayloadUUID reused")
+	}
+}
+
+func TestBuildErrors(t *testing.T) {
+	base := Request{BaseURL: "https://e.example.com", ProfileID: "p", DeviceName: "d", Relays: testRelays()}
+	for name, r := range map[string]Request{
+		"no format":         base,
+		"unknown format":    func() Request { r := base; r.Format = "mdm"; return r }(),
+		"legacy no token":   func() Request { r := base; r.Format = FormatLegacy; r.DirectoryURL = "https://e/d"; return r }(),
+		"declarations bare": func() Request { r := base; r.Format = FormatDeclarations; return r }(),
+		"no relays": func() Request {
+			r := base
+			r.Format = FormatDeclarations
+			r.AssetURL = "https://e/a"
+			r.Relays = nil
+			return r
+		}(),
+	} {
+		if _, err := Build(r); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
 	}
 }
 

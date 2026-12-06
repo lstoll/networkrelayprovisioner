@@ -24,6 +24,11 @@ type Config struct {
 	RequireGroup string `json:"requireGroup,omitempty"`
 	// BaseURL is the public https origin serving the UI, ACME and assets.
 	BaseURL string `json:"baseURL"`
+	// ProfileFormat is the default profile format offered in the UI:
+	// "legacy" (ACME + Relay payloads; iOS 17 / macOS 14 and later, relay
+	// payload deprecated in 27) or "declarations" (iOS 27 / macOS 27 and
+	// later). Defaults to "legacy". Users can pick the other per download.
+	ProfileFormat string `json:"profileFormat,omitempty"`
 
 	CA       CA       `json:"ca"`
 	Relays   []Relay  `json:"relays"`
@@ -113,6 +118,9 @@ func (c *Config) setDefaults() {
 	if c.ClientID == "" {
 		c.ClientID = c.BaseURL
 	}
+	if c.ProfileFormat == "" {
+		c.ProfileFormat = "legacy"
+	}
 	if c.CA.CommonName == "" {
 		c.CA.CommonName = "Device CA"
 	}
@@ -143,6 +151,10 @@ func (c *Config) validate() error {
 	}
 	if err := httpsURL(c.BaseURL, true); err != nil {
 		errs = append(errs, fmt.Errorf("baseURL: %w", err))
+	}
+	// Mirrors profile.Formats (profile imports config, so not referenced).
+	if c.ProfileFormat != "legacy" && c.ProfileFormat != "declarations" {
+		errs = append(errs, fmt.Errorf("profileFormat: must be legacy or declarations, got %q", c.ProfileFormat))
 	}
 	if !kmsKeyRe.MatchString(c.CA.KMSKeyVersion) {
 		errs = append(errs, errors.New("ca.kmsKeyVersion: must be a full cryptoKeyVersions resource name"))

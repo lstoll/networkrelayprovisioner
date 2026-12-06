@@ -91,10 +91,26 @@ identifier is a valid, unused enroll token.
 
 ## Profiles
 
-`PayloadScope: System`, a stable `PayloadIdentifier` per (user, device), and
-fresh declaration Identifiers/ServerTokens on every download. Declarations:
-`com.apple.asset.credential.acme` + one `com.apple.configuration.network.relay`
-per selected relay + `com.apple.activation.simple`. Renewal is the same flow.
+`PayloadScope: System`, a stable `PayloadIdentifier` per (user, device) shared
+by both formats (so either replaces the other), and fresh payload UUIDs /
+declaration Identifiers / ServerTokens on every download. Renewal is the same
+flow. Two formats; `profileFormat` sets the default and the enroll page can
+override it per download:
+
+- `legacy` (default): `com.apple.security.acme` (ACME settings and the enroll
+  token inline) + one `com.apple.relay.managed` per relay, whose
+  `PayloadCertificateUUID` points at the ACME payload. iOS 17 / macOS 14 and
+  later; Apple marks the Relay payload deprecated in 27. Settings shows the
+  payload details.
+- `declarations`: one `com.apple.declarations` payload with
+  `com.apple.asset.credential.acme` (settings fetched from `/asset/<token>`) +
+  one `com.apple.configuration.network.relay` per relay +
+  `com.apple.activation.simple`. The relay configuration needs iOS 27 /
+  macOS 27. Settings shows only an opaque declarations item.
+
+Both request the same key (P-384, hardware-bound, attested) from one shared
+definition. Unverified: whether a hand-installed legacy ACME payload attests
+without MDM (Apple's schema allows manual install; not yet tried on a device).
 
 ## Config (YAML)
 

@@ -11,6 +11,13 @@
   {{range .Relays}}<label class="relay" style="font-weight:400"><input type="checkbox" name="relay" value="{{.ID}}" {{if .Default}}checked{{end}}><span>{{.Name}}<small>{{join .MatchDomains ", "}}</small></span></label>{{end}}
   </div>
   {{else}}{{range .Relays}}<input type="hidden" name="relay" value="{{.ID}}"><p class="hint">Relay: {{.Name}} ({{join .MatchDomains ", "}})</p>{{end}}{{end}}
+  <details style="margin-top:1rem"><summary>Advanced</summary>
+  <label for="profile_format" style="margin-top:.5rem">Profile format</label>
+  <select id="profile_format" name="profile_format">
+    {{range .Formats}}<option value="{{.}}" {{if eq (print .) $.DefaultFormat}}selected{{end}}>{{if eq (print .) "legacy"}}Standard payloads (iOS 17 / macOS 14 and later){{else}}Declarations (iOS 27 / macOS 27 and later){{end}}</option>{{end}}
+  </select>
+  <p class="hint">Standard payloads show their details in Settings. Declarations need iOS or macOS 27.</p>
+  </details>
   <p style="margin-top:1rem"><button type="submit">Create profile</button></p>
 </form>
 <p class="hint">Do this on the device you want to enroll. The certificate is valid for a year; come back here and install a new profile to renew.</p>

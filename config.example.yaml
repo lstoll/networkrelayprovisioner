@@ -2,6 +2,9 @@
 issuer: https://id.example.com
 baseURL: https://enroll.example.com
 # requireGroup: device-enrollers
+# Default profile format: legacy (iOS 17 / macOS 14+, relay payload deprecated
+# in 27) or declarations (iOS 27 / macOS 27+). Users can override per download.
+# profileFormat: legacy
 ca:
   kmsKeyVersion: projects/my-project/locations/europe-west3/keyRings/my-ring/cryptoKeys/device-ca/cryptoKeyVersions/1
   commonName: Example Device CA
