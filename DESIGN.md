@@ -29,7 +29,7 @@ It does not trust ingress-injected headers. Ingress just routes the hosts with b
   redirect to the token-bearing URL.
 - Sessions: `lds.li/session` with its in-memory store (one replica; a restart
   means signing in again).
-- Keys (enroll-token JWT signing, OIDC private_key_jwt client key, session key):
+- Keys (enroll-token AES-256-GCM key, OIDC private_key_jwt client key (ES384), session key):
   `lds.li/keyset` + `k8sstore`, created and rotated by the app in a Secret in
   its own namespace (ingress pattern). RBAC: get/update on that one Secret.
 
@@ -64,9 +64,10 @@ with no `overrideSubject` claimsPolicy so `sub` stays the UUID.
 
 ## State: mostly stateless
 
-- Enroll token = signed, short-TTL (20 min; the device only uses it at install
-  time, after a manual Settings step) JWT binding user, device name and profile id,
-  with a `jti`. It is used as both the credential-asset URL token and the ACME
+- Enroll token = short-TTL (20 min; the device only uses it at install
+  time, after a manual Settings step) `<kid>.<base64url(nonce || AES-256-GCM(JSON))>` (key id as AAD) binding
+  user, device name and profile id, with a `jti`. Only this app mints and opens
+  it, so it is not a JWT; encrypting keeps identities out of URL/access logs. It is used as both the credential-asset URL token and the ACME
   `ClientIdentifier`. The credential-asset GET is idempotent (it checks validity but
   doesn't burn the token). The token is burned when the `device-attest-01`
   challenge validates, via an in-memory jti seen-set. The burn logs jti + user +

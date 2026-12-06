@@ -135,7 +135,7 @@ func newWebEnv(t *testing.T, requireGroup string) *webEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens, err := enrolltoken.New(base, ks.EnrollToken.Signer, ks.EnrollToken.Keys)
+	tokens, err := enrolltoken.New(ks.EnrollToken)
 	if err != nil {
 		t.Fatal(err)
 	}

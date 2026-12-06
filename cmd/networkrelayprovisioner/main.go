@@ -131,7 +131,7 @@ func run(ctx context.Context, configPath, listen, namespace, keysetSecret, kubec
 	if err != nil {
 		return err
 	}
-	tokens, err := enrolltoken.New(cfg.BaseURL, appKeys.EnrollToken.Signer, appKeys.EnrollToken.Keys)
+	tokens, err := enrolltoken.New(appKeys.EnrollToken)
 	if err != nil {
 		return err
 	}

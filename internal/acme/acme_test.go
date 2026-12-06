@@ -61,7 +61,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.tokens, err = enrolltoken.New(e.base, ks.EnrollToken.Signer, ks.EnrollToken.Keys)
+	e.tokens, err = enrolltoken.New(ks.EnrollToken)
 	if err != nil {
 		t.Fatal(err)
 	}

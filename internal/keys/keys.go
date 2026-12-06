@@ -1,5 +1,5 @@
-// Package keys provisions, rotates and loads the app's own signing keys
-// (enroll tokens, OIDC client assertions) via lds.li/keyset.
+// Package keys provisions, rotates and loads the app's own keys (enroll-token
+// AES-256-GCM keys, OIDC client assertion signing keys) via lds.li/keyset.
 package keys
 
 import (
@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"lds.li/keyset"
@@ -18,55 +19,62 @@ import (
 )
 
 const (
-	// EnrollToken signs enroll tokens. Only this process verifies them.
-	EnrollToken = "enroll-token-es256"
+	// EnrollToken holds AES-256-GCM keys for enroll tokens. Only this process
+	// mints and opens them. (Was the "enroll-token-es256" JWT keyset.)
+	EnrollToken = "enroll-token-aes256gcm"
 	// OIDCClient signs private_key_jwt client assertions; its public keys
 	// are served for the IdP. (Was "oidc-client-es256"; a new name gives a
 	// fresh keyset rather than mixing algorithms in one.)
 	OIDCClient = "oidc-client-es384"
 
+	// oidcAlg is the OIDC client assertion algorithm; keys are P-384.
+	oidcAlg = jwt.ES384
+
+	// secretKeySize is the enroll-token key length in bytes (AES-256).
+	secretKeySize = 32
+
 	rotateInterval  = 10 * time.Minute
 	refreshInterval = time.Minute
 )
 
-// spec is one keyset's rotation policy and algorithm.
-type spec struct {
-	policy keyset.Policy
-	alg    jwt.Algorithm
-	curve  elliptic.Curve
-}
-
-// Keysets. Propagate must exceed refreshInterval (and, for the OIDC client,
-// the IdP's JWKS cache); PhaseOut must exceed the lifetime of anything signed.
-var specs = map[string]spec{
+// Keyset types. Propagate must exceed refreshInterval (and, for the OIDC
+// client, the IdP's JWKS cache); PhaseOut must exceed the lifetime of
+// anything signed.
+var types = map[string]keyset.Type{
 	// Tokens live ~20 minutes and are verified in-process.
 	EnrollToken: {
-		policy: keyset.Policy{Primary: 24 * time.Hour, Propagate: 5 * time.Minute, PhaseOut: 2 * time.Hour, Retention: 24 * time.Hour},
-		alg:    jwt.ES256, curve: elliptic.P256(),
+		Policy: keyset.Policy{Primary: 24 * time.Hour, Propagate: 5 * time.Minute, PhaseOut: 2 * time.Hour, Retention: 24 * time.Hour},
+		New:    newSecret,
 	},
 	// Matches ingress: assertions live minutes, the IdP caches JWKS.
 	OIDCClient: {
-		policy: keyset.Policy{Primary: 24 * time.Hour, Propagate: 6 * time.Hour, PhaseOut: 6 * time.Hour, Retention: 24 * time.Hour},
-		alg:    jwt.ES384, curve: elliptic.P384(),
+		Policy: keyset.Policy{Primary: 24 * time.Hour, Propagate: 6 * time.Hour, PhaseOut: 6 * time.Hour, Retention: 24 * time.Hour},
+		New:    newP384,
 	},
 }
 
-func newECDSA(curve elliptic.Curve) func(context.Context) (keyset.Material, error) {
-	return func(context.Context) (keyset.Material, error) {
-		key, err := ecdsa.GenerateKey(curve, rand.Reader)
-		if err != nil {
-			return keyset.Material{}, err
-		}
-		priv, err := x509.MarshalPKCS8PrivateKey(key)
-		if err != nil {
-			return keyset.Material{}, err
-		}
-		pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
-		if err != nil {
-			return keyset.Material{}, err
-		}
-		return keyset.Material{Private: priv, Public: pub}, nil
+func newSecret(context.Context) (keyset.Material, error) {
+	k := make([]byte, secretKeySize)
+	if _, err := rand.Read(k); err != nil {
+		return keyset.Material{}, err
 	}
+	return keyset.Material{Private: k}, nil
+}
+
+func newP384(context.Context) (keyset.Material, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		return keyset.Material{}, err
+	}
+	priv, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return keyset.Material{}, err
+	}
+	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return keyset.Material{}, err
+	}
+	return keyset.Material{Private: priv, Public: pub}, nil
 }
 
 // JWT is a live signer plus the usable verification keys. Both are swapped
@@ -78,19 +86,39 @@ type JWT struct {
 	Keys   *jwt.VerificationKeySet
 }
 
+// SecretKeys is a live set of symmetric keys, swapped in place on refresh.
+type SecretKeys struct {
+	cur atomic.Pointer[secretKeys]
+}
+
+type secretKeys struct {
+	primaryID string
+	keys      map[string][]byte // usable (pending, primary, phasing out)
+}
+
+// Primary returns the key id and secret to mint with.
+func (h *SecretKeys) Primary() (string, []byte) {
+	c := h.cur.Load()
+	return c.primaryID, c.keys[c.primaryID]
+}
+
+// Key returns the secret for a usable key id.
+func (h *SecretKeys) Key(id string) ([]byte, bool) {
+	k, ok := h.cur.Load().keys[id]
+	return k, ok
+}
+
 // Set holds all of the app's keysets.
 type Set struct {
-	EnrollToken *JWT
+	EnrollToken *SecretKeys
 	OIDCClient  *JWT
 }
 
 // Start provisions and rotates the keysets in store, loads them, and keeps
 // them fresh until ctx is done.
 func Start(ctx context.Context, logger *slog.Logger, store keyset.AdminStore) (*Set, error) {
-	types := map[string]keyset.Type{}
 	ensure := map[string]string{}
-	for name, sp := range specs {
-		types[name] = keyset.Type{Policy: sp.policy, New: newECDSA(sp.curve)}
+	for name := range types {
 		ensure[name] = name
 	}
 	registry, err := keyset.NewRegistry(types)
@@ -112,12 +140,12 @@ func Start(ctx context.Context, logger *slog.Logger, store keyset.AdminStore) (*
 		return nil, fmt.Errorf("keys: start rotator: %w", err)
 	}
 
-	s := &Set{}
-	if s.EnrollToken, err = loadJWT(ctx, store, EnrollToken); err != nil {
+	s := &Set{EnrollToken: &SecretKeys{}}
+	if err := s.EnrollToken.refresh(ctx, store); err != nil {
 		rotator.Stop()
 		return nil, err
 	}
-	if s.OIDCClient, err = loadJWT(ctx, store, OIDCClient); err != nil {
+	if s.OIDCClient, err = loadJWT(ctx, store, OIDCClient, oidcAlg); err != nil {
 		rotator.Stop()
 		return nil, err
 	}
@@ -130,10 +158,11 @@ func Start(ctx context.Context, logger *slog.Logger, store keyset.AdminStore) (*
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				for name, k := range map[string]*JWT{EnrollToken: s.EnrollToken, OIDCClient: s.OIDCClient} {
-					if err := k.refresh(ctx, store, name); err != nil {
-						logger.ErrorContext(ctx, "keys: refresh failed", "keyset", name, "error", err)
-					}
+				if err := s.EnrollToken.refresh(ctx, store); err != nil {
+					logger.ErrorContext(ctx, "keys: refresh failed", "keyset", EnrollToken, "error", err)
+				}
+				if err := s.OIDCClient.refresh(ctx, store, OIDCClient); err != nil {
+					logger.ErrorContext(ctx, "keys: refresh failed", "keyset", OIDCClient, "error", err)
 				}
 			}
 		}
@@ -141,8 +170,33 @@ func Start(ctx context.Context, logger *slog.Logger, store keyset.AdminStore) (*
 	return s, nil
 }
 
-func loadJWT(ctx context.Context, store keyset.Store, name string) (*JWT, error) {
-	alg := specs[name].alg
+func (h *SecretKeys) refresh(ctx context.Context, store keyset.Store) error {
+	ks, err := store.Get(ctx, EnrollToken)
+	if err != nil {
+		return fmt.Errorf("keys: load %s: %w", EnrollToken, err)
+	}
+	primary, ok := ks.Primary()
+	if !ok {
+		return fmt.Errorf("keys: %s has no primary key", EnrollToken)
+	}
+	next := &secretKeys{primaryID: primary.ID, keys: map[string][]byte{}}
+	for _, k := range ks.Keys() {
+		if !k.State.IsUsable() {
+			continue
+		}
+		if len(k.Private) != secretKeySize {
+			return fmt.Errorf("keys: %s: key %s has %d bytes, want %d", EnrollToken, k.ID, len(k.Private), secretKeySize)
+		}
+		next.keys[k.ID] = k.Private
+	}
+	if _, ok := next.keys[primary.ID]; !ok {
+		return fmt.Errorf("keys: %s: primary %s is not usable", EnrollToken, primary.ID)
+	}
+	h.cur.Store(next)
+	return nil
+}
+
+func loadJWT(ctx context.Context, store keyset.Store, name string, alg jwt.Algorithm) (*JWT, error) {
 	ks, err := store.Get(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("keys: load %s: %w", name, err)
@@ -193,7 +247,7 @@ func loadJWT(ctx context.Context, store keyset.Store, name string) (*JWT, error)
 // refresh reloads and swaps; verification keys first, so a new kid is never
 // used before it is trusted/published.
 func (k *JWT) refresh(ctx context.Context, store keyset.Store, name string) error {
-	next, err := loadJWT(ctx, store, name)
+	next, err := loadJWT(ctx, store, name, k.Alg)
 	if err != nil {
 		return err
 	}

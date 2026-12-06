@@ -1,10 +1,13 @@
 package enrolltoken
 
 import (
+	"bytes"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"lds.li/keyset/insecurecleartext"
 	"lds.li/keyset/memstore"
@@ -17,7 +20,7 @@ func newService(t *testing.T, issuer string) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(issuer, ks.EnrollToken.Signer, ks.EnrollToken.Keys)
+	s, err := New(ks.EnrollToken)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,13 +67,50 @@ func TestRejects(t *testing.T) {
 	if _, err := other.Verify(tok); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("foreign token: want ErrInvalid, got %v", err)
 	}
-	// Tampered.
-	parts := strings.Split(tok, ".")
-	parts[1] = parts[1][:len(parts[1])-2] + "AA"
-	if _, err := s.Verify(strings.Join(parts, ".")); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("tampered: want ErrInvalid, got %v", err)
+	// Tampered ciphertext, swapped key id, malformed.
+	kid, payload, _ := strings.Cut(tok, ".")
+	raw, err := base64.RawURLEncoding.DecodeString(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range raw {
+		flipped := bytes.Clone(raw)
+		flipped[i] ^= 1
+		if _, err := s.Verify(kid + "." + base64.RawURLEncoding.EncodeToString(flipped)); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("flipped byte %d: want ErrInvalid, got %v", i, err)
+		}
+	}
+	for name, bad := range map[string]string{
+		"unknown kid":  "nope." + payload,
+		"extra part":   tok + ".x",
+		"no separator": payload,
+		"short":        kid + ".AAAA",
+		"empty":        "",
+	} {
+		if _, err := s.Verify(bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: want ErrInvalid, got %v", name, err)
+		}
+	}
+	// Claims are not readable from the token.
+	if strings.Contains(string(raw), "u1") || strings.Contains(string(raw), "Mac") {
+		t.Error("token payload leaks claims in cleartext")
 	}
 	if _, _, err := s.Mint(ctx, Claims{User: "u1"}); err == nil {
 		t.Fatal("expected error for missing claims")
+	}
+}
+
+func TestExpired(t *testing.T) {
+	s := newService(t, "https://enroll.example.com")
+	tok, _, err := s.Mint(t.Context(), Claims{User: "u1", DeviceName: "Mac", ProfileID: "p1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return time.Now().Add(TTL + time.Second) }
+	if _, err := s.Verify(tok); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expired: want ErrInvalid, got %v", err)
+	}
+	if _, err := s.Redeem(tok); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("expired redeem: want ErrInvalid, got %v", err)
 	}
 }
