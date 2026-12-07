@@ -2,7 +2,8 @@
 
 Device-cert CA (ACME `device-attest-01`) plus an enrollment homepage that
 generates Apple declarations profiles: one hardware-bound ACME identity plus
-1..N network relays. Background: `~/src/infra/docs/network-relay-experiment.md`.
+1..N network relays. Background: `~/src/infra/docs/network-relay-experiment.md`. The relay it
+enrolls for is [networkrelay2tailscale](https://github.com/lstoll/networkrelay2tailscale).
 
 ## Host (kube1, DO LB → ingress, backend mTLS)
 
@@ -45,6 +46,10 @@ with no `overrideSubject` claimsPolicy so `sub` stays the UUID.
   `networkrelayprovisioner-device-ca` allows sign and public for the
   `provisioner` service account. (Moved from GCP KMS on 2026-12-06 as a clean
   break: new key, new CA, devices re-enrolled.)
+- Alternative, `ca.keyPair: {certFile, keyFile}`: a CA certificate (exactly
+  one, CA:TRUE, certSign if KU is present) and its private key from PEM files.
+  It's used as is: published to the bundle if missing, never re-issued, and
+  leaves are capped at its notAfter. `commonName`/`caValidity` don't apply.
 - ClusterTrustBundle `lds.li:device-signer:ca` (signerName `lds.li/device-signer`)
   is the source of truth for CA certs. On startup, if there's no cert for the
   configured key, the app self-signs one (about 10 years, CA:TRUE,

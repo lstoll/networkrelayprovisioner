@@ -5,6 +5,8 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -191,5 +193,97 @@ func TestIssueRejects(t *testing.T) {
 		if _, err := c.Issue(ctx, d); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
+	}
+}
+
+func caCert(t *testing.T, k *ecdsa.PrivateKey, now time.Time, isCA bool) *x509.Certificate {
+	t.Helper()
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(42),
+		Subject:               pkix.Name{CommonName: "Configured CA"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(5 * 365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign,
+		BasicConstraintsValid: true,
+		IsCA:                  isCA,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, k.Public(), k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestConfiguredCert(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	store := &trustbundle.Memory{}
+	k := newKey(t, elliptic.P384())
+	cert := caCert(t, k, now, true)
+
+	// An existing self-signed cert for another key stays in the bundle.
+	if _, err := New(ctx, newKey(t, elliptic.P384()), store, opts(&now)); err != nil {
+		t.Fatal(err)
+	}
+	o := opts(&now)
+	o.Cert = cert
+	o.CAValidity = 0 // ignored with a configured cert
+	c, err := New(ctx, k, store, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Certificate().Equal(cert) || len(c.Bundle()) != 2 {
+		t.Fatalf("want configured cert added to bundle, got %d certs", len(c.Bundle()))
+	}
+	// Restart: not re-added, and never re-issued even near expiry.
+	now = cert.NotAfter.Add(-24 * time.Hour)
+	c, err = New(ctx, k, store, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Certificate().Equal(cert) || len(c.Bundle()) != 2 {
+		t.Fatalf("want configured cert reused, got %d certs", len(c.Bundle()))
+	}
+	chain, err := c.Issue(ctx, Device{User: "u", DeviceID: "ABC", Name: "d", PublicKey: newKey(t, elliptic.P384()).Public()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(chain[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !leaf.NotAfter.Equal(cert.NotAfter) {
+		t.Errorf("leaf not capped at CA expiry: %v", leaf.NotAfter)
+	}
+	if err := leaf.CheckSignatureFrom(cert); err != nil {
+		t.Error(err)
+	}
+
+	now = time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		key  *ecdsa.PrivateKey
+		cert *x509.Certificate
+		want string
+	}{
+		"wrong key": {newKey(t, elliptic.P384()), cert, "does not match"},
+		"not a CA":  {k, caCert(t, k, now, false), "not a CA"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := opts(&now)
+			o.Cert = tc.cert
+			if _, err := New(ctx, tc.key, &trustbundle.Memory{}, o); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+	now = cert.NotAfter.Add(time.Hour)
+	o = opts(&now)
+	o.Cert = cert
+	if _, err := New(ctx, k, &trustbundle.Memory{}, o); err == nil || !strings.Contains(err.Error(), "not valid now") {
+		t.Errorf("expired: got %v", err)
 	}
 }

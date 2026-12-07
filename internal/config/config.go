@@ -35,16 +35,20 @@ type Config struct {
 	Denylist Denylist `json:"denylist,omitempty"`
 }
 
-// CA configures the flykms-backed self-managed device CA.
+// CA configures the device CA. Exactly one of FlyKMS or KeyPair is set.
 type CA struct {
-	// FlyKMS locates the CA signing key.
-	FlyKMS FlyKMS `json:"flykms"`
-	// CommonName for self-signed CA certificates.
+	// FlyKMS locates the CA signing key in flykms. The app self-signs and
+	// re-issues the CA certificate.
+	FlyKMS *FlyKMS `json:"flykms,omitempty"`
+	// KeyPair is a CA certificate and private key from files, used as is.
+	KeyPair *KeyPair `json:"keyPair,omitempty"`
+	// CommonName for self-signed CA certificates (flykms only).
 	CommonName string `json:"commonName"`
 	// LeafValidity is how long device certificates are valid. Capped at the
 	// CA certificate's NotAfter.
 	LeafValidity Duration `json:"leafValidity"`
-	// CAValidity is how long newly self-signed CA certificates are valid.
+	// CAValidity is how long newly self-signed CA certificates are valid
+	// (flykms only).
 	CAValidity Duration `json:"caValidity"`
 	// TrustBundleName is the ClusterTrustBundle holding the CA certs.
 	TrustBundleName string `json:"trustBundleName"`
@@ -61,6 +65,14 @@ type FlyKMS struct {
 	// TokenFile holds the bearer token (a projected service account token
 	// with the flykms URL as audience). Re-read periodically.
 	TokenFile string `json:"tokenFile"`
+}
+
+// KeyPair is a CA certificate and its private key, PEM files. The
+// certificate file holds exactly the CA certificate (no chain); the key may
+// be PKCS #8, SEC 1 EC or PKCS #1 RSA.
+type KeyPair struct {
+	CertFile string `json:"certFile"`
+	KeyFile  string `json:"keyFile"`
 }
 
 // Relay is a network relay offered in generated profiles.
@@ -165,14 +177,26 @@ func (c *Config) validate() error {
 	if c.ProfileFormat != "legacy" && c.ProfileFormat != "declarations" {
 		errs = append(errs, fmt.Errorf("profileFormat: must be legacy or declarations, got %q", c.ProfileFormat))
 	}
-	if err := httpsURL(c.CA.FlyKMS.URL, true); err != nil {
-		errs = append(errs, fmt.Errorf("ca.flykms.url: %w", err))
+	switch fk, kp := c.CA.FlyKMS, c.CA.KeyPair; {
+	case (fk == nil) == (kp == nil):
+		errs = append(errs, errors.New("ca: set exactly one of flykms or keyPair"))
+	case fk != nil:
+		if err := httpsURL(fk.URL, true); err != nil {
+			errs = append(errs, fmt.Errorf("ca.flykms.url: %w", err))
+		}
+		if fk.HandleFile == "" || fk.TokenFile == "" {
+			errs = append(errs, errors.New("ca.flykms: handleFile and tokenFile are required"))
+		}
+		if c.CA.CAValidity.Duration <= c.CA.LeafValidity.Duration {
+			errs = append(errs, errors.New("ca: caValidity must exceed leafValidity"))
+		}
+	case kp != nil:
+		if kp.CertFile == "" || kp.KeyFile == "" {
+			errs = append(errs, errors.New("ca.keyPair: certFile and keyFile are required"))
+		}
 	}
-	if c.CA.FlyKMS.HandleFile == "" || c.CA.FlyKMS.TokenFile == "" {
-		errs = append(errs, errors.New("ca.flykms: handleFile and tokenFile are required"))
-	}
-	if c.CA.LeafValidity.Duration < 0 || c.CA.CAValidity.Duration <= c.CA.LeafValidity.Duration {
-		errs = append(errs, errors.New("ca: caValidity must exceed leafValidity"))
+	if c.CA.LeafValidity.Duration <= 0 {
+		errs = append(errs, errors.New("ca.leafValidity: must be positive"))
 	}
 	if !strings.HasPrefix(c.CA.TrustBundleName, strings.ReplaceAll(c.CA.SignerName, "/", ":")+":") {
 		errs = append(errs, errors.New("ca.trustBundleName: must be prefixed with signerName (/ replaced by :) and ':'"))

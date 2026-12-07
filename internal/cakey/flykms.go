@@ -1,5 +1,4 @@
-// Package kms opens the device CA's signing key in flykms.
-package kms
+package cakey
 
 import (
 	"context"
@@ -15,9 +14,9 @@ import (
 	"lds.li/networkrelayprovisioner/internal/config"
 )
 
-// NewSigner returns a crypto.Signer for the flykms key in c. The key must be
+// openFlyKMS returns a crypto.Signer for the flykms key in c. The key must be
 // ECDSA P-384.
-func NewSigner(ctx context.Context, c config.FlyKMS) (*flykms.Signer, error) {
+func openFlyKMS(ctx context.Context, c config.FlyKMS) (*flykms.Signer, error) {
 	b, err := os.ReadFile(c.HandleFile)
 	if err != nil {
 		return nil, fmt.Errorf("reading flykms handle: %w", err)

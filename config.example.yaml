@@ -6,12 +6,18 @@ baseURL: https://enroll.example.com
 # in 27) or declarations (iOS 27 / macOS 27+). Users can override per download.
 # profileFormat: legacy
 ca:
-  # ECDSA P-384 signing key in flykms. The handle file comes from a Secret; the
-  # token file is a projected service account token (audience = url).
+  # Exactly one of flykms or keyPair.
+  # ECDSA P-384 signing key in flykms; the app self-signs the CA certificate.
+  # The handle file comes from a Secret; the token file is a projected service
+  # account token (audience = url).
   flykms:
     url: https://kms.example.com
     handleFile: /var/run/secrets/flykms/handle
     tokenFile: /var/run/secrets/flykms/token
+  # Or a CA certificate (exactly one, no chain) and its private key, used as is:
+  # keyPair:
+  #   certFile: /etc/networkrelayprovisioner/ca.crt
+  #   keyFile: /etc/networkrelayprovisioner/ca.key
   commonName: Example Device CA
   leafValidity: 8760h
 relays:

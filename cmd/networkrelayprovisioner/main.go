@@ -8,6 +8,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"errors"
 	"flag"
 	"fmt"
@@ -30,10 +31,10 @@ import (
 	"lds.li/networkrelayprovisioner/internal/acme"
 	"lds.li/networkrelayprovisioner/internal/appleattest"
 	"lds.li/networkrelayprovisioner/internal/ca"
+	"lds.li/networkrelayprovisioner/internal/cakey"
 	"lds.li/networkrelayprovisioner/internal/config"
 	"lds.li/networkrelayprovisioner/internal/enrolltoken"
 	"lds.li/networkrelayprovisioner/internal/keys"
-	"lds.li/networkrelayprovisioner/internal/kms"
 	"lds.li/networkrelayprovisioner/internal/trustbundle"
 	"lds.li/networkrelayprovisioner/internal/web"
 )
@@ -45,7 +46,7 @@ func main() {
 		namespace    = flag.String("namespace", os.Getenv("POD_NAMESPACE"), "Namespace for the keyset Secret.")
 		keysetSecret = flag.String("keyset-secret", "networkrelayprovisioner-keys", "Secret holding the app's rotating signing keys.")
 		kubeconfig   = flag.String("kubeconfig", "", "Kubeconfig for running outside the cluster.")
-		dev          = flag.Bool("dev", false, "Local development: in-memory CA key, trust bundle and keysets; no flykms or Kubernetes.")
+		dev          = flag.Bool("dev", false, "Local development: in-memory CA key, trust bundle and keysets; no CA key or Kubernetes.")
 		debug        = flag.Bool("debug", false, "Debug logging.")
 	)
 	flag.Parse()
@@ -80,6 +81,7 @@ func run(ctx context.Context, configPath, listen, namespace, keysetSecret, kubec
 
 	var (
 		signer     crypto.Signer
+		caCert     *x509.Certificate
 		bundle     trustbundle.Store
 		keysetStor keyset.AdminStore
 	)
@@ -102,7 +104,7 @@ func run(ctx context.Context, configPath, listen, namespace, keysetSecret, kubec
 		if err != nil {
 			return fmt.Errorf("kubernetes client: %w", err)
 		}
-		if signer, err = kms.NewSigner(ctx, cfg.CA.FlyKMS); err != nil {
+		if signer, caCert, err = cakey.Open(ctx, cfg.CA); err != nil {
 			return err
 		}
 		bundle = &trustbundle.CTB{Client: kc, Name: cfg.CA.TrustBundleName, SignerName: cfg.CA.SignerName}
@@ -117,6 +119,7 @@ func run(ctx context.Context, configPath, listen, namespace, keysetSecret, kubec
 		CommonName:   cfg.CA.CommonName,
 		CAValidity:   cfg.CA.CAValidity.Duration,
 		LeafValidity: cfg.CA.LeafValidity.Duration,
+		Cert:         caCert,
 	})
 	if err != nil {
 		return fmt.Errorf("device CA: %w", err)

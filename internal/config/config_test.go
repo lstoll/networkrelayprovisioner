@@ -57,6 +57,9 @@ relays:
 		"http relay":       {strings.Replace(base, "https://a.", "http://a.", 1), "https URL"},
 		"http flykms":      {strings.Replace(base, "https://kms.", "http://kms.", 1), "ca.flykms.url"},
 		"no handle":        {strings.Replace(base, "    handleFile: /h\n", "", 1), "handleFile"},
+		"both keys":        {strings.Replace(base, "ca:\n", "ca:\n  keyPair: {certFile: /c, keyFile: /k}\n", 1), "exactly one"},
+		"no key":           {strings.Replace(base, "  flykms:\n    url: https://kms.example.com\n    handleFile: /h\n    tokenFile: /t\n", "  commonName: x\n", 1), "exactly one"},
+		"keyPair no key":   {strings.Replace(base, "  flykms:\n    url: https://kms.example.com\n    handleFile: /h\n    tokenFile: /t\n", "  keyPair: {certFile: /c}\n", 1), "keyFile"},
 		"lower denylist":   {base + "denylist:\n  deviceIDs: [abc]\n", "uppercase"},
 		"bad format":       {base + "profileFormat: mdm\n", "profileFormat"},
 	} {

@@ -11,6 +11,11 @@ web UI that generates configuration profiles. Each profile installs:
 No MDM is needed. Profiles are hand-installed, and renewal means installing a
 fresh profile.
 
+It is the enrollment side of
+[networkrelay2tailscale](https://github.com/lstoll/networkrelay2tailscale), an
+Apple network relay that bridges device traffic into a Tailscale tailnet. That
+relay trusts this CA and authorizes devices by the certificate identity.
+
 Profiles come in two formats: `legacy` (the ACME Certificate and Relay
 payloads, iOS 17 / macOS 14 and later) and `declarations` (declarative
 configuration, iOS 27 / macOS 27 and later). `profileFormat` in the config sets
@@ -31,8 +36,14 @@ the default, and the enroll page can choose either.
    - ECDSA P-384, clientAuth, valid 1 year.
 4. Relays trust the CA bundle served at `/ca.pem`, never a parent root.
 
-The CA is self-managed. Its key is in [flykms](https://github.com/lstoll/flykms),
-and the app self-signs CA certificates and publishes them in a Kubernetes
+The CA key comes from one of two places (`ca` in the config):
+
+- `flykms`: a key in [flykms](https://github.com/lstoll/flykms). The app
+  self-signs the CA certificate and re-issues it before it expires.
+- `keyPair`: a CA certificate and private key from PEM files, used as is (for
+  example, an intermediate under your own root). The app never re-issues it.
+
+Either way, the CA certificate is published in a Kubernetes
 ClusterTrustBundle. Switching keys publishes the new certificate alongside
 the old one.
 

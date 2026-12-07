@@ -38,9 +38,13 @@ const (
 
 // Options configure the CA.
 type Options struct {
+	// CommonName and CAValidity apply to self-signed CA certificates.
 	CommonName   string
 	CAValidity   time.Duration
 	LeafValidity time.Duration
+	// Cert, if set, is a configured CA certificate for the signer. It is
+	// used as is (published to the bundle if missing) and never re-issued.
+	Cert *x509.Certificate
 	// Now overrides the clock, for tests.
 	Now func() time.Time
 }
@@ -55,13 +59,22 @@ type CA struct {
 }
 
 // New loads the bundle and ensures it holds a usable CA certificate for
-// signer, self-signing and publishing one if needed. Expired certificates are
-// pruned from the bundle when it is rewritten.
+// signer: opts.Cert if set, otherwise a self-signed one, issued and published
+// if needed. Expired certificates are pruned from the bundle when it is
+// rewritten.
 func New(ctx context.Context, signer crypto.Signer, store trustbundle.Store, opts Options) (*CA, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	if opts.CAValidity <= opts.LeafValidity {
+	if opts.Cert != nil {
+		if err := checkConfigured(opts.Cert, signer, opts.Now()); err != nil {
+			return nil, err
+		}
+		if opts.Cert.NotAfter.Sub(opts.Now()) < opts.LeafValidity {
+			slog.WarnContext(ctx, "configured CA certificate expires within the leaf validity; leaves will be capped",
+				"not_after", opts.Cert.NotAfter)
+		}
+	} else if opts.CAValidity <= opts.LeafValidity {
 		return nil, errors.New("CA validity must exceed leaf validity")
 	}
 	for attempt := 0; ; attempt++ {
@@ -79,6 +92,13 @@ func ensure(ctx context.Context, signer crypto.Signer, store trustbundle.Store, 
 		return nil, err
 	}
 	now := opts.Now()
+
+	if opts.Cert != nil {
+		if slices.ContainsFunc(certs, opts.Cert.Equal) {
+			return &CA{signer: signer, opts: opts, cert: opts.Cert, bundle: certs}, nil
+		}
+		return publish(ctx, signer, store, opts, certs, version, opts.Cert, "published configured CA certificate")
+	}
 
 	// Prefer the matching, currently valid cert that lasts longest.
 	var current *x509.Certificate
@@ -99,14 +119,37 @@ func ensure(ctx context.Context, signer crypto.Signer, store trustbundle.Store, 
 	if err != nil {
 		return nil, err
 	}
+	return publish(ctx, signer, store, opts, certs, version, cert, "published new self-signed CA certificate")
+}
+
+// publish adds cert to the bundle, pruning expired certificates.
+func publish(ctx context.Context, signer crypto.Signer, store trustbundle.Store, opts Options,
+	certs []*x509.Certificate, version string, cert *x509.Certificate, msg string) (*CA, error) {
+	now := opts.Now()
 	keep := slices.DeleteFunc(slices.Clone(certs), func(c *x509.Certificate) bool { return !now.Before(c.NotAfter) })
 	keep = append(keep, cert)
 	if err := store.Put(ctx, keep, version); err != nil {
 		return nil, err
 	}
-	slog.InfoContext(ctx, "published new self-signed CA certificate",
+	slog.InfoContext(ctx, msg,
 		"serial", cert.SerialNumber.Text(16), "not_after", cert.NotAfter, "bundle_size", len(keep))
 	return &CA{signer: signer, opts: opts, cert: cert, bundle: keep}, nil
+}
+
+// checkConfigured checks that a configured CA certificate can issue leaves
+// with signer now.
+func checkConfigured(cert *x509.Certificate, signer crypto.Signer, now time.Time) error {
+	switch {
+	case !publicKeysEqual(cert.PublicKey, signer.Public()):
+		return errors.New("CA certificate does not match the CA key")
+	case !cert.BasicConstraintsValid || !cert.IsCA:
+		return errors.New("CA certificate is not a CA (basicConstraints CA:TRUE)")
+	case cert.KeyUsage != 0 && cert.KeyUsage&x509.KeyUsageCertSign == 0:
+		return errors.New("CA certificate lacks the certSign key usage")
+	case now.Before(cert.NotBefore) || !now.Before(cert.NotAfter):
+		return fmt.Errorf("CA certificate is not valid now (valid %s to %s)", cert.NotBefore, cert.NotAfter)
+	}
+	return nil
 }
 
 func selfSign(signer crypto.Signer, cn string, now time.Time, validity time.Duration) (*x509.Certificate, error) {
