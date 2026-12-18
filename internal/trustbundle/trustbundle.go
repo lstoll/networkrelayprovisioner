@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	certsv1beta1 "k8s.io/api/certificates/v1beta1"
+	certsv1 "k8s.io/api/certificates/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -39,7 +39,7 @@ var _ Store = (*CTB)(nil)
 
 // Get implements Store.
 func (c *CTB) Get(ctx context.Context) ([]*x509.Certificate, string, error) {
-	ctb, err := c.Client.CertificatesV1beta1().ClusterTrustBundles().Get(ctx, c.Name, metav1.GetOptions{})
+	ctb, err := c.Client.CertificatesV1().ClusterTrustBundles().Get(ctx, c.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, "", nil
 	}
@@ -62,22 +62,22 @@ const versionPrefix = "rv:"
 
 // Put implements Store.
 func (c *CTB) Put(ctx context.Context, certs []*x509.Certificate, version string) error {
-	ctb := &certsv1beta1.ClusterTrustBundle{
+	ctb := &certsv1.ClusterTrustBundle{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:            c.Name,
 			ResourceVersion: strings.TrimPrefix(version, versionPrefix),
 			Labels:          map[string]string{"app.kubernetes.io/managed-by": "networkrelayprovisioner"},
 		},
-		Spec: certsv1beta1.ClusterTrustBundleSpec{
+		Spec: certsv1.ClusterTrustBundleSpec{
 			SignerName:  c.SignerName,
 			TrustBundle: string(EncodePEM(certs)),
 		},
 	}
 	var err error
 	if version == "" {
-		_, err = c.Client.CertificatesV1beta1().ClusterTrustBundles().Create(ctx, ctb, metav1.CreateOptions{})
+		_, err = c.Client.CertificatesV1().ClusterTrustBundles().Create(ctx, ctb, metav1.CreateOptions{})
 	} else {
-		_, err = c.Client.CertificatesV1beta1().ClusterTrustBundles().Update(ctx, ctb, metav1.UpdateOptions{})
+		_, err = c.Client.CertificatesV1().ClusterTrustBundles().Update(ctx, ctb, metav1.UpdateOptions{})
 	}
 	if apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
 		return ErrConflict
